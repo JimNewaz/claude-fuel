@@ -35,13 +35,19 @@ USAGE_FILE = os.path.join(CACHE_DIR, "usage.json")
 SESSIONS_DIR = os.path.join(HOME, ".claude", "sessions")
 POLL_SECONDS = 4
 
-# Bar geometry
-DOTS = 10
-DOT_R = 4          # dot radius (px)
-DOT_GAP = 3        # gap between dots (px)
-PAD = 3            # outer padding (px)
-HEIGHT = 22        # panel icon height (px)
-FONT = 12.0
+# Bar geometry (GitHub-language-bar style: grey rounded track + colored fill)
+HEIGHT = 22         # panel icon height (px)
+TRACK_W = 150       # bar length (px) — wide enough to be noticeable
+BAR_H = 12          # bar thickness (px)
+PAD = 2             # outer padding (px)
+GAP = 8             # gap between bar and percentage text (px)
+FONT = 13.0
+
+# Claude brand coral/orange gradient (light -> deep)
+ORANGE_LIGHT = (0.918, 0.639, 0.522)   # ~#EAA385
+ORANGE_DEEP = (0.804, 0.392, 0.247)    # ~#CD643F
+TRACK_RGBA = (0.5, 0.5, 0.5, 0.45)     # grey background track
+TEXT_RGB = (0.92, 0.92, 0.92)
 
 
 def any_session_alive():
@@ -57,49 +63,60 @@ def any_session_alive():
     return False
 
 
-def _dot_color(frac):
-    """Green -> amber -> red across the bar (frac = dot position 0..1)."""
-    if frac < 0.5:
-        t = frac / 0.5
-        return (t, 0.7, 0.15)          # green -> amber
-    t = (frac - 0.5) / 0.5
-    return (0.85, 0.7 * (1 - t), 0.15)  # amber -> red
+def _rounded_rect(ctx, x, y, w, h, r):
+    """Append a rounded-rectangle (pill) path to the context."""
+    r = min(r, w / 2, h / 2)
+    ctx.new_sub_path()
+    ctx.arc(x + w - r, y + r, r, -math.pi / 2, 0)
+    ctx.arc(x + w - r, y + h - r, r, 0, math.pi / 2)
+    ctx.arc(x + r, y + h - r, r, math.pi / 2, math.pi)
+    ctx.arc(x + r, y + r, r, math.pi, 1.5 * math.pi)
+    ctx.close_path()
 
 
 def render_bar(used):
-    """Render the dotted gradient bar + percentage to a PNG, return its path.
+    """Render a GitHub-style bar (grey track + Claude-orange fill) + percentage.
 
-    Filled dots = covered (used) portion; empty dots = remaining. Alternates
-    between two filenames so the indicator actually refreshes the image.
+    Fill width = covered (used) portion. Alternates between two filenames so
+    the indicator actually refreshes the image.
     """
     used = max(0, min(100, int(round(used))))
-    filled = int(round(used / 100 * DOTS))
-
     label = f"{used}%"
-    bar_w = DOTS * (2 * DOT_R) + (DOTS - 1) * DOT_GAP
+
     text_w = int(len(label) * FONT * 0.62) + 4  # rough text width
-    width = PAD + bar_w + 6 + text_w + PAD
+    width = PAD + TRACK_W + GAP + text_w + PAD
 
     surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, width, HEIGHT)
     ctx = cairo.Context(surface)
 
-    cy = HEIGHT / 2
-    x = PAD + DOT_R
-    for i in range(DOTS):
-        if i < filled:
-            ctx.set_source_rgb(*_dot_color(i / max(1, DOTS - 1)))
-        else:
-            ctx.set_source_rgba(0.6, 0.6, 0.6, 0.35)  # empty / remaining
-        ctx.arc(x, cy, DOT_R, 0, 2 * math.pi)
+    bx, by = PAD, (HEIGHT - BAR_H) / 2
+    radius = BAR_H / 2
+
+    # grey rounded track
+    _rounded_rect(ctx, bx, by, TRACK_W, BAR_H, radius)
+    ctx.set_source_rgba(*TRACK_RGBA)
+    ctx.fill()
+
+    # Claude-orange gradient fill, clipped to the track pill so the left end
+    # stays rounded and the fill cuts off straight at the used fraction.
+    fill_w = max(0.0, min(1.0, used / 100.0)) * TRACK_W
+    if fill_w > 0.5:
+        _rounded_rect(ctx, bx, by, TRACK_W, BAR_H, radius)
+        ctx.clip()
+        grad = cairo.LinearGradient(bx, 0, bx + TRACK_W, 0)
+        grad.add_color_stop_rgb(0, *ORANGE_LIGHT)
+        grad.add_color_stop_rgb(1, *ORANGE_DEEP)
+        ctx.set_source(grad)
+        ctx.rectangle(bx, by, fill_w, BAR_H)
         ctx.fill()
-        x += 2 * DOT_R + DOT_GAP
+        ctx.reset_clip()
 
     # percentage text
     ctx.select_font_face("Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
     ctx.set_font_size(FONT)
-    ctx.set_source_rgb(0.9, 0.9, 0.9)
+    ctx.set_source_rgb(*TEXT_RGB)
     _, _, _, th, _, _ = ctx.text_extents(label)
-    ctx.move_to(PAD + bar_w + 6, cy + th / 2)
+    ctx.move_to(PAD + TRACK_W + GAP, HEIGHT / 2 + th / 2)
     ctx.show_text(label)
 
     render_bar.toggle ^= 1
