@@ -1,16 +1,20 @@
 #!/usr/bin/env python3
-"""claude-fuel — GNOME top-bar indicator for Claude Code 5-hour session usage.
+"""claude-fuel — GNOME top-bar gauge for Claude Code 5-hour session usage.
 
-Reads the cache file written by claude-fuel-statusline.sh and shows the
-remaining 5-hour-session percentage in the top bar. Hides itself when the
-data goes stale (i.e. no Claude session is running), so it only appears while
-you have a live session.
+Draws a gradient dotted bar (rendered to a small PNG used as the indicator
+icon) showing how much of the 5-hour session you've covered, plus the
+percentage. Stays visible the whole time *any* Claude session is running —
+even idle ones, and even if you close one while another keeps going — and
+hides only when no session is alive.
 """
 
+import glob
 import json
+import math
 import os
 import time
 
+import cairo
 import gi
 
 gi.require_version("Gtk", "3.0")
@@ -23,40 +27,102 @@ except (ValueError, ImportError):
 
 from gi.repository import GLib, Gtk
 
+HOME = os.path.expanduser("~")
 CACHE_DIR = os.path.join(
-    os.environ.get("XDG_CACHE_HOME", os.path.expanduser("~/.cache")), "claude-fuel"
+    os.environ.get("XDG_CACHE_HOME", os.path.join(HOME, ".cache")), "claude-fuel"
 )
 USAGE_FILE = os.path.join(CACHE_DIR, "usage.json")
-POLL_SECONDS = 5
-# Statusline refreshes ~every 10s while Claude runs; data older than this
-# means no live session -> hide.
-STALE_AFTER = 35
+SESSIONS_DIR = os.path.join(HOME, ".claude", "sessions")
+POLL_SECONDS = 4
+
+# Bar geometry
+DOTS = 10
+DOT_R = 4          # dot radius (px)
+DOT_GAP = 3        # gap between dots (px)
+PAD = 3            # outer padding (px)
+HEIGHT = 22        # panel icon height (px)
+FONT = 12.0
 
 
-def fuel_icon(remaining):
-    """Themed icon name by remaining level (battery icons read well as a gauge)."""
-    if remaining is None:
-        return "battery-missing-symbolic"
-    if remaining <= 10:
-        return "battery-caution-symbolic"
-    if remaining <= 30:
-        return "battery-low-symbolic"
-    if remaining <= 60:
-        return "battery-good-symbolic"
-    return "battery-full-symbolic"
+def any_session_alive():
+    """True if at least one Claude Code session process is running."""
+    for path in glob.glob(os.path.join(SESSIONS_DIR, "*.json")):
+        try:
+            with open(path) as f:
+                pid = json.load(f).get("pid")
+            if isinstance(pid, int) and os.path.exists(f"/proc/{pid}"):
+                return True
+        except (OSError, ValueError):
+            continue
+    return False
+
+
+def _dot_color(frac):
+    """Green -> amber -> red across the bar (frac = dot position 0..1)."""
+    if frac < 0.5:
+        t = frac / 0.5
+        return (t, 0.7, 0.15)          # green -> amber
+    t = (frac - 0.5) / 0.5
+    return (0.85, 0.7 * (1 - t), 0.15)  # amber -> red
+
+
+def render_bar(used):
+    """Render the dotted gradient bar + percentage to a PNG, return its path.
+
+    Filled dots = covered (used) portion; empty dots = remaining. Alternates
+    between two filenames so the indicator actually refreshes the image.
+    """
+    used = max(0, min(100, int(round(used))))
+    filled = int(round(used / 100 * DOTS))
+
+    label = f"{used}%"
+    bar_w = DOTS * (2 * DOT_R) + (DOTS - 1) * DOT_GAP
+    text_w = int(len(label) * FONT * 0.62) + 4  # rough text width
+    width = PAD + bar_w + 6 + text_w + PAD
+
+    surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, width, HEIGHT)
+    ctx = cairo.Context(surface)
+
+    cy = HEIGHT / 2
+    x = PAD + DOT_R
+    for i in range(DOTS):
+        if i < filled:
+            ctx.set_source_rgb(*_dot_color(i / max(1, DOTS - 1)))
+        else:
+            ctx.set_source_rgba(0.6, 0.6, 0.6, 0.35)  # empty / remaining
+        ctx.arc(x, cy, DOT_R, 0, 2 * math.pi)
+        ctx.fill()
+        x += 2 * DOT_R + DOT_GAP
+
+    # percentage text
+    ctx.select_font_face("Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+    ctx.set_font_size(FONT)
+    ctx.set_source_rgb(0.9, 0.9, 0.9)
+    _, _, _, th, _, _ = ctx.text_extents(label)
+    ctx.move_to(PAD + bar_w + 6, cy + th / 2)
+    ctx.show_text(label)
+
+    render_bar.toggle ^= 1
+    out = os.path.join(CACHE_DIR, f"bar{render_bar.toggle}.png")
+    surface.write_to_png(out)
+    return out
+
+
+render_bar.toggle = 0
 
 
 class FuelTray:
     def __init__(self):
+        os.makedirs(CACHE_DIR, exist_ok=True)
         self.ind = AppIndicator.Indicator.new(
             "claude-fuel",
-            "battery-full-symbolic",
+            render_bar(0),
             AppIndicator.IndicatorCategory.SYSTEM_SERVICES,
         )
         self.ind.set_status(AppIndicator.IndicatorStatus.PASSIVE)
 
         self.menu = Gtk.Menu()
-        self.item_info = Gtk.MenuItem(label="claude-fuel: waiting…")
+        self.item_info = Gtk.MenuItem(label="claude-fuel")
         self.item_info.set_sensitive(False)
         self.item_reset = Gtk.MenuItem(label="")
         self.item_reset.set_sensitive(False)
@@ -83,28 +149,25 @@ class FuelTray:
             return None
 
     def refresh(self):
-        data = self._read()
-        now = time.time()
-        fresh = (
-            isinstance(data, dict)
-            and isinstance(data.get("remaining"), (int, float))
-            and isinstance(data.get("ts"), (int, float))
-            and (now - data["ts"]) <= STALE_AFTER
-        )
-
-        if not fresh:
+        # Visibility is driven by whether a session is alive, NOT by data age,
+        # so the gauge stays put across idle/multiple sessions.
+        if not any_session_alive():
             self.ind.set_status(AppIndicator.IndicatorStatus.PASSIVE)
             return
 
-        remaining = int(round(data["remaining"]))
-        self.ind.set_icon_full(fuel_icon(remaining), "Claude fuel")
-        self.ind.set_label(f"⛽ {remaining}%", "⛽ 100%")
+        data = self._read()
+        used = data.get("used") if isinstance(data, dict) else None
+        if not isinstance(used, (int, float)):
+            used = 0
+
+        self.ind.set_icon_full(render_bar(used), f"{int(round(used))}% used")
         self.ind.set_status(AppIndicator.IndicatorStatus.ACTIVE)
         self.item_info.set_label(
-            f"5h session: {remaining}% left  ({int(data['used'])}% used)"
+            f"5h session: {int(round(used))}% used · {100 - int(round(used))}% left"
         )
 
-        reset = data.get("resets_at")
+        reset = data.get("resets_at") if isinstance(data, dict) else None
+        now = time.time()
         if isinstance(reset, (int, float)):
             mins = max(0, int((reset - now) // 60))
             h, m = divmod(mins, 60)

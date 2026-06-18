@@ -21,6 +21,7 @@ say() { printf '\033[1;36m==>\033[0m %s\n' "$*"; }
 say "Installing dependencies (sudo apt)…"
 need_pkgs=()
 command -v jq >/dev/null 2>&1 || need_pkgs+=(jq)
+python3 -c 'import cairo' 2>/dev/null || need_pkgs+=(python3-cairo)
 if ! python3 -c 'import gi; gi.require_version("AyatanaAppIndicator3","0.1")' 2>/dev/null \
    && ! python3 -c 'import gi; gi.require_version("AppIndicator3","0.1")' 2>/dev/null; then
   need_pkgs+=(gir1.2-ayatanaappindicator3-0.1)
@@ -54,7 +55,7 @@ fi
 # (removing any previous claude-fuel hook first so re-runs don't duplicate).
 tmp="$(mktemp)"
 jq --arg sl "$WRAP" --arg hook "$HOOK" '
-  .statusLine = ((.statusLine // {}) + {type:"command", command:$sl})
+  .statusLine = ((.statusLine // {}) + {type:"command", command:$sl, refreshInterval:10000})
   | .hooks.SessionStart =
       ( [ (.hooks.SessionStart // [])[]
           | select(((.hooks // []) | map(.command) | join(" ")
