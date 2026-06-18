@@ -38,12 +38,14 @@ SESSIONS_DIR = os.path.join(HOME, ".claude", "sessions")
 POLL_SECONDS = 4
 
 # Bar geometry (GitHub-language-bar style: grey rounded track + colored fill)
-HEIGHT = 22         # panel icon height (px)
-TRACK_W = 230       # bar length (px) — wide enough to be noticeable
-BAR_H = 12          # bar thickness (px)
+# GNOME scales the icon to the panel height, preserving aspect ratio, so a
+# bigger on-screen bar = thicker bar (near-full canvas height) + longer track.
+HEIGHT = 26         # canvas height (~panel height)
+TRACK_W = 640       # bar length (px) — ~3x wider than before
+BAR_H = 22          # bar thickness (px) — fills most of the panel height
 PAD = 2             # outer padding (px)
-GAP = 8             # gap between bar and percentage text (px)
-FONT = 13.0
+GAP = 12            # gap between bar and percentage text (px)
+FONT = 18.0
 
 # Claude brand coral/orange (solid fill)
 CLAUDE_ORANGE = (0.851, 0.467, 0.341)  # ~#D97757
