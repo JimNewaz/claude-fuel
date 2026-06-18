@@ -1,4 +1,4 @@
-# Claude Usage Bar
+# Claude Fuel
 
 Shows your Claude Code **5-hour session** usage as a percentage in the GNOME
 top bar. Visible only while Claude is running.
