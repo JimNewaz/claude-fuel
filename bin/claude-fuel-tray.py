@@ -8,10 +8,12 @@ even idle ones, and even if you close one while another keeps going — and
 hides only when no session is alive.
 """
 
+import fcntl
 import glob
 import json
 import math
 import os
+import sys
 import time
 
 import cairo
@@ -127,6 +129,7 @@ render_bar.toggle = 0
 class FuelTray:
     def __init__(self):
         os.makedirs(CACHE_DIR, exist_ok=True)
+        self.last_used = None  # only redraw the icon when this changes
         self.ind = AppIndicator.Indicator.new(
             "claude-fuel",
             render_bar(0),
@@ -166,14 +169,20 @@ class FuelTray:
         # so the gauge stays put across idle/multiple sessions.
         if not any_session_alive():
             self.ind.set_status(AppIndicator.IndicatorStatus.PASSIVE)
+            self.last_used = None
             return
 
         data = self._read()
         used = data.get("used") if isinstance(data, dict) else None
         if not isinstance(used, (int, float)):
             used = 0
+        used = int(round(used))
 
-        self.ind.set_icon_full(render_bar(used), f"{int(round(used))}% used")
+        # Only swap the icon image when the value actually changes — re-setting
+        # it every tick makes the panel icon flicker.
+        if used != self.last_used:
+            self.ind.set_icon_full(render_bar(used), f"{used}% used")
+            self.last_used = used
         self.ind.set_status(AppIndicator.IndicatorStatus.ACTIVE)
         self.item_info.set_label(
             f"5h session: {int(round(used))}% used · {100 - int(round(used))}% left"
@@ -191,6 +200,15 @@ class FuelTray:
 
 
 def main():
+    # Single-instance lock: if another tray already holds it, exit quietly so
+    # we never get duplicate indicators fighting over the icon.
+    os.makedirs(CACHE_DIR, exist_ok=True)
+    lock = open(os.path.join(CACHE_DIR, "tray.lock"), "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        sys.exit(0)
+
     FuelTray()
     Gtk.main()
 
