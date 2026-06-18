@@ -1,9 +1,9 @@
 [Desktop Entry]
 Type=Application
-Name=Claude Usage Tray
+Name=claude-fuel
 Comment=Show Claude Code 5-hour session usage in the top bar
-Exec=python3 %h/projects/agent-session/claude-usage-bar/claude-usage-tray.py
-Icon=utilities-system-monitor
+Exec=__EXEC__
+Icon=battery-full-symbolic
 Terminal=false
 X-GNOME-Autostart-enabled=true
 Categories=Utility;

@@ -1,23 +1,29 @@
-# Claude Fuel
+# claude-fuel ⛽
 
 Shows your Claude Code **5-hour session** usage as a percentage in the GNOME
-top bar. Visible only while Claude is running.
+top bar. Appears only while a Claude session is running.
 
 ## Install
 
 ```bash
-./install.sh        # apt dep (sudo) + autostart + starts the tray
+curl -fsSL https://raw.githubusercontent.com/JimNewaz/claude-fuel/main/bootstrap.sh | bash
 ```
 
-Then confirm `~/.claude/settings.json` `statusLine.command` is:
+Restart any open Claude session. Next launch, `⛽ N%` shows in the top bar.
 
+Run the same command again to update.
+
+## Uninstall
+
+```bash
+~/.local/share/claude-fuel/uninstall.sh
 ```
-bash "/home/jim/projects/agent-session/claude-usage-bar/statusline-hook.sh"
-```
 
-## Files
+## Requirements
 
-- `statusline-hook.sh` — statusline wrapper, writes `usage.json`
-- `claude-usage-tray.py` — AppIndicator tray app
-- `claude-usage-tray.desktop` — autostart entry
-- `install.sh` — installer
+Ubuntu / GNOME (with AppIndicator support, shipped by default). The installer
+pulls the rest.
+
+## License
+
+MIT

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Claude Code 5-hour session usage — GNOME top-bar tray indicator.
+"""claude-fuel — GNOME top-bar indicator for Claude Code 5-hour session usage.
 
-Reads ~/.claude/usage.json (written by statusline-hook.sh on every Claude
-statusline refresh) and shows the remaining 5-hour-session percentage as a
-label in the GNOME top bar. Hides itself when Claude isn't running (the file
-goes stale), so it only appears while you have a live session.
+Reads the cache file written by claude-fuel-statusline.sh and shows the
+remaining 5-hour-session percentage in the top bar. Hides itself when the
+data goes stale (i.e. no Claude session is running), so it only appears while
+you have a live session.
 """
 
 import json
@@ -14,7 +14,6 @@ import time
 import gi
 
 gi.require_version("Gtk", "3.0")
-# Prefer the maintained Ayatana fork; fall back to legacy AppIndicator3.
 try:
     gi.require_version("AyatanaAppIndicator3", "0.1")
     from gi.repository import AyatanaAppIndicator3 as AppIndicator
@@ -24,25 +23,40 @@ except (ValueError, ImportError):
 
 from gi.repository import GLib, Gtk
 
-USAGE_FILE = os.path.expanduser("~/.claude/usage.json")
+CACHE_DIR = os.path.join(
+    os.environ.get("XDG_CACHE_HOME", os.path.expanduser("~/.cache")), "claude-fuel"
+)
+USAGE_FILE = os.path.join(CACHE_DIR, "usage.json")
 POLL_SECONDS = 5
-# Statusline refreshes ~every 10s while Claude runs; treat data older than
-# this as "Claude not running" and hide the indicator.
+# Statusline refreshes ~every 10s while Claude runs; data older than this
+# means no live session -> hide.
 STALE_AFTER = 35
 
 
-class UsageTray:
+def fuel_icon(remaining):
+    """Themed icon name by remaining level (battery icons read well as a gauge)."""
+    if remaining is None:
+        return "battery-missing-symbolic"
+    if remaining <= 10:
+        return "battery-caution-symbolic"
+    if remaining <= 30:
+        return "battery-low-symbolic"
+    if remaining <= 60:
+        return "battery-good-symbolic"
+    return "battery-full-symbolic"
+
+
+class FuelTray:
     def __init__(self):
         self.ind = AppIndicator.Indicator.new(
-            "claude-usage",
-            "utilities-system-monitor",  # themed icon, always present
+            "claude-fuel",
+            "battery-full-symbolic",
             AppIndicator.IndicatorCategory.SYSTEM_SERVICES,
         )
-        # Start hidden; show only when fresh data arrives.
         self.ind.set_status(AppIndicator.IndicatorStatus.PASSIVE)
 
         self.menu = Gtk.Menu()
-        self.item_info = Gtk.MenuItem(label="Claude usage: waiting…")
+        self.item_info = Gtk.MenuItem(label="claude-fuel: waiting…")
         self.item_info.set_sensitive(False)
         self.item_reset = Gtk.MenuItem(label="")
         self.item_reset.set_sensitive(False)
@@ -59,7 +73,7 @@ class UsageTray:
 
     def _tick(self):
         self.refresh()
-        return True  # keep the timer
+        return True
 
     def _read(self):
         try:
@@ -83,7 +97,8 @@ class UsageTray:
             return
 
         remaining = int(round(data["remaining"]))
-        self.ind.set_label(f"CC {remaining}%", "CC 100%")
+        self.ind.set_icon_full(fuel_icon(remaining), "Claude fuel")
+        self.ind.set_label(f"⛽ {remaining}%", "⛽ 100%")
         self.ind.set_status(AppIndicator.IndicatorStatus.ACTIVE)
         self.item_info.set_label(
             f"5h session: {remaining}% left  ({int(data['used'])}% used)"
@@ -93,15 +108,14 @@ class UsageTray:
         if isinstance(reset, (int, float)):
             mins = max(0, int((reset - now) // 60))
             h, m = divmod(mins, 60)
-            when = f"{h}h {m}m" if h else f"{m}m"
-            self.item_reset.set_label(f"Resets in {when}")
+            self.item_reset.set_label(f"Resets in {h}h {m}m" if h else f"Resets in {m}m")
             self.item_reset.show()
         else:
             self.item_reset.hide()
 
 
 def main():
-    UsageTray()
+    FuelTray()
     Gtk.main()
 
 
