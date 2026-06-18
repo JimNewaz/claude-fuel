@@ -37,15 +37,14 @@ POLL_SECONDS = 4
 
 # Bar geometry (GitHub-language-bar style: grey rounded track + colored fill)
 HEIGHT = 22         # panel icon height (px)
-TRACK_W = 150       # bar length (px) — wide enough to be noticeable
+TRACK_W = 230       # bar length (px) — wide enough to be noticeable
 BAR_H = 12          # bar thickness (px)
 PAD = 2             # outer padding (px)
 GAP = 8             # gap between bar and percentage text (px)
 FONT = 13.0
 
-# Claude brand coral/orange gradient (light -> deep)
-ORANGE_LIGHT = (0.918, 0.639, 0.522)   # ~#EAA385
-ORANGE_DEEP = (0.804, 0.392, 0.247)    # ~#CD643F
+# Claude brand coral/orange (solid fill)
+CLAUDE_ORANGE = (0.851, 0.467, 0.341)  # ~#D97757
 TRACK_RGBA = (0.5, 0.5, 0.5, 0.45)     # grey background track
 TEXT_RGB = (0.92, 0.92, 0.92)
 
@@ -97,16 +96,13 @@ def render_bar(used):
     ctx.set_source_rgba(*TRACK_RGBA)
     ctx.fill()
 
-    # Claude-orange gradient fill, clipped to the track pill so the left end
+    # Solid Claude-orange fill, clipped to the track pill so the left end
     # stays rounded and the fill cuts off straight at the used fraction.
     fill_w = max(0.0, min(1.0, used / 100.0)) * TRACK_W
     if fill_w > 0.5:
         _rounded_rect(ctx, bx, by, TRACK_W, BAR_H, radius)
         ctx.clip()
-        grad = cairo.LinearGradient(bx, 0, bx + TRACK_W, 0)
-        grad.add_color_stop_rgb(0, *ORANGE_LIGHT)
-        grad.add_color_stop_rgb(1, *ORANGE_DEEP)
-        ctx.set_source(grad)
+        ctx.set_source_rgb(*CLAUDE_ORANGE)
         ctx.rectangle(bx, by, fill_w, BAR_H)
         ctx.fill()
         ctx.reset_clip()
